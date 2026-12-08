@@ -92,6 +92,7 @@ class DailyReportRenderer(private val context: Context, private val files: FileS
         val r = w.r
         w.newPage()
         vehicle(w, r)
+        textBlock(w, "شرایط جوی", r.weather.joinToString("، ") { it.title }.ifBlank { "ثبت نشد" })
         textBlock(w, "مناطق مورد پایش", r.areas.ifBlank { "—" })
         wildlife(w, r)
         violations(w, r)

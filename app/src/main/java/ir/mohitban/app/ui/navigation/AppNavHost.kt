@@ -63,6 +63,7 @@ import ir.mohitban.app.ui.settings.SettingsScreen
 object Routes {
     const val START = "start"
     const val ONBOARDING = "onboarding"
+    const val WELCOME = "welcome"
     const val HOME = "home"
     const val RECORDS = "records"
     const val REPORTS = "reports"
@@ -82,12 +83,18 @@ object Routes {
     const val OBSERVATIONS = "observations"
     const val DAILY_EDIT = "daily_edit?id={id}"
     const val DAILY_VIEW = "daily_view/{id}"
+    const val LAND_EDIT = "land_edit?id={id}"
+    const val LAND_VIEW = "land_view/{id}"
+    const val STATS = "stats/{period}/{year}/{index}"
 
     fun fuel(id: Long = 0L) = "fuel?entryId=$id"
     fun crop(path: String) = "crop?path=${Uri.encode(path)}"
     fun vehicle(id: Long) = "vehicle/$id"
     fun dailyEdit(id: Long = 0L) = "daily_edit?id=$id"
     fun dailyView(id: Long) = "daily_view/$id"
+    fun landEdit(id: Long = 0L) = "land_edit?id=$id"
+    fun landView(id: Long) = "land_view/$id"
+    fun stats(period: Int, year: Int, index: Int) = "stats/$period/$year/$index"
 }
 
 private const val RECEIPT_KEY = "cropped_receipt"
@@ -97,7 +104,7 @@ private val TAB_ROUTES = setOf(Routes.HOME, Routes.GASHT, Routes.REPORTS, Routes
 
 /** Tab switches and the splash/registration hand-over only cross-fade. */
 private fun calm(from: String?, to: String?): Boolean =
-    (from in TAB_ROUTES && to in TAB_ROUTES) || from == Routes.START || from == Routes.ONBOARDING || to == Routes.START
+    (from in TAB_ROUTES && to in TAB_ROUTES) || from == Routes.START || from == Routes.ONBOARDING || from == Routes.WELCOME || to == Routes.START
 
 private fun NavHostController.openTab(tab: MainTab) {
     val route = when (tab) {
@@ -233,11 +240,17 @@ fun AppNavHost(openReportsRequest: Int = 0, openShiftRequest: Int = 0, openGasht
                 // keep the splash just long enough to be seen (about 0.7 s)
                 val left = 700 - (android.os.SystemClock.elapsedRealtime() - started0)
                 if (left > 0) delay(left)
-                nav.navigate(if (registered) Routes.HOME else Routes.ONBOARDING) {
+                // the welcome comes before the registration only, so it is shown once and never again
+                nav.navigate(if (registered) Routes.HOME else Routes.WELCOME) {
                     popUpTo(Routes.START) { inclusive = true }
                 }
                 started = registered
             }
+        }
+        composable(Routes.WELCOME) {
+            ir.mohitban.app.ui.onboarding.WelcomeScreen(onStart = {
+                nav.navigate(Routes.ONBOARDING) { popUpTo(Routes.WELCOME) { inclusive = true } }
+            })
         }
         composable(Routes.ONBOARDING) {
             OnboardingScreen(onFinished = {
@@ -298,8 +311,41 @@ fun AppNavHost(openReportsRequest: Int = 0, openShiftRequest: Int = 0, openGasht
                 onEdit = { nav.navigate(Routes.dailyEdit(it)) },
             )
         }
+        composable(Routes.LAND_EDIT, arguments = listOf(navArgument("id") { type = NavType.LongType; defaultValue = 0L })) { entry ->
+            ir.mohitban.app.ui.land.LandViolationEditScreen(
+                id = entry.arguments?.getLong("id") ?: 0L,
+                onBack = { nav.popBackStack() },
+                onSaved = { saved -> nav.navigate(Routes.landView(saved)) { popUpTo(Routes.LAND_EDIT) { inclusive = true } } },
+            )
+        }
+        composable(Routes.LAND_VIEW, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
+            ir.mohitban.app.ui.land.LandViolationViewScreen(
+                id = entry.arguments?.getLong("id") ?: 0L,
+                onBack = { if (!nav.popBackStack()) nav.navigate(Routes.HOME) },
+                onEdit = { nav.navigate(Routes.landEdit(it)) },
+            )
+        }
+        composable(
+            Routes.STATS,
+            arguments = listOf(
+                navArgument("period") { type = NavType.IntType }, navArgument("year") { type = NavType.IntType }, navArgument("index") { type = NavType.IntType },
+            ),
+        ) { entry ->
+            ir.mohitban.app.ui.report.StatsViewScreen(
+                period = entry.arguments?.getInt("period") ?: 0, year = entry.arguments?.getInt("year") ?: 1405, index = entry.arguments?.getInt("index") ?: 1,
+                onBack = { if (!nav.popBackStack()) nav.navigate(Routes.HOME) },
+            )
+        }
         composable(Routes.REPORTS) {
-            ir.mohitban.app.ui.report.ReportsHub(onTab = { nav.openTab(it) }, onEdit = { nav.navigate(Routes.fuel(it)) })
+            ir.mohitban.app.ui.report.ReportsHub(
+                onTab = { nav.openTab(it) },
+                onEdit = { nav.navigate(Routes.fuel(it)) },
+                onDailyNew = { nav.navigate(Routes.dailyEdit()) },
+                onDailyOpen = { nav.navigate(Routes.dailyView(it)) },
+                onLandNew = { nav.navigate(Routes.landEdit()) },
+                onLandOpen = { nav.navigate(Routes.landView(it)) },
+                onStats = { p, y, i -> nav.navigate(Routes.stats(p, y, i)) },
+            )
         }
         composable(Routes.HELP) {
             ir.mohitban.app.ui.settings.HelpScreen(onBack = { nav.popBackStack() })

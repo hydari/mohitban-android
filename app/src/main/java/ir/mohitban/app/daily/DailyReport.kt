@@ -12,6 +12,13 @@ data class WildlifeCount(val species: String, val count: Int)
 /** How the ranger patrolled. */
 enum class Transport(val title: String) { FOOT("پیاده"), VEHICLE("با وسیله‌ی نقلیه") }
 
+/** Weather during the patrol. */
+enum class Weather(val title: String) {
+    CLEAR("صاف"), SUNNY("آفتابی"), CLOUDY("ابری"), RAINY("بارانی"), SNOWY("برفی"), STORM("طوفان"), THUNDER("رعد و برق");
+
+    companion object { fun of(name: String): Weather? = entries.firstOrNull { it.name == name } }
+}
+
 /**
  * The ranger's daily patrol report (گزارش روزانه گشت و پایش). The ranger's own details and the vehicle are copied in
  * when the report is saved, so an old report still shows what was true that day even after the profile changes.
@@ -46,6 +53,8 @@ data class DailyReport(
     val signaturePath: String?,
     val createdAt: Long,
     val editedAt: Long? = null,
+    /** Weather during the patrol (can be several, e.g. cloudy and rainy). */
+    val weather: List<Weather> = emptyList(),
 ) {
     val hasViolation: Boolean get() = destruction || poaching
     val wildlifeTotal: Int get() = wildlife.sumOf { it.count }
@@ -123,6 +132,7 @@ object DailyReportStore {
         put("description", r.description); put("events", r.events)
         put("signaturePath", r.signaturePath ?: JSONObject.NULL)
         put("createdAt", r.createdAt); put("editedAt", r.editedAt ?: JSONObject.NULL)
+        put("weather", JSONArray().apply { r.weather.forEach { put(it.name) } })
     }
 
     private fun JSONObject.strOrNull(k: String) = if (!has(k) || isNull(k)) null else optString(k)
@@ -145,6 +155,7 @@ object DailyReportStore {
             description = o.optString("description"), events = o.optString("events"),
             signaturePath = o.strOrNull("signaturePath"),
             createdAt = o.optLong("createdAt"), editedAt = o.longOrNull("editedAt"),
+            weather = o.optJSONArray("weather")?.let { a -> (0 until a.length()).mapNotNull { Weather.of(a.optString(it)) } } ?: emptyList(),
         )
     }
 

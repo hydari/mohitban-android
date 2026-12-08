@@ -68,6 +68,7 @@ import ir.mohitban.app.core.text.fa
 import ir.mohitban.app.daily.DailyReport
 import ir.mohitban.app.daily.DailyReportStore
 import ir.mohitban.app.daily.Transport
+import ir.mohitban.app.daily.Weather
 import ir.mohitban.app.daily.WildlifeCount
 import ir.mohitban.app.domain.model.RangerProfile
 import ir.mohitban.app.domain.model.Vehicle
@@ -98,7 +99,7 @@ private const val TEXT_MAX = 2000
 
 /** All daily reports, newest first; a new one, or open one to see / send it. */
 @Composable
-fun DailyReportsScreen(onBack: () -> Unit, onNew: () -> Unit, onOpen: (Long) -> Unit) {
+fun DailyReportsScreen(onBack: () -> Unit, onNew: () -> Unit, onOpen: (Long) -> Unit, chrome: Boolean = true) {
     val context = LocalContext.current
     val ver by DailyReportStore.version.collectAsState()
     var list by remember { mutableStateOf<List<DailyReport>?>(null) }
@@ -106,7 +107,7 @@ fun DailyReportsScreen(onBack: () -> Unit, onNew: () -> Unit, onOpen: (Long) -> 
     var askDelete by remember { mutableStateOf<DailyReport?>(null) }
 
     Column(Modifier.fillMaxSize().background(MColors.Bg)) {
-        TopBar("گزارش روزانه گشت", onBack = onBack)
+        if (chrome) TopBar("گزارش روزانه گشت", onBack = onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             PillButton("ثبت گزارش امروز", onNew, Modifier.padding(top = 4.dp), icon = Icons.Outlined.Add)
             val items = list
@@ -121,7 +122,8 @@ fun DailyReportsScreen(onBack: () -> Unit, onNew: () -> Unit, onOpen: (Long) -> 
                     items.forEach { r -> ReportRow(r, onClick = { onOpen(r.id) }, onDelete = { askDelete = r }) }
                 }
             }
-            Spacer(Modifier.height(30.dp))
+            // inside the reports page the bottom bar floats over the list
+            Spacer(Modifier.height(if (chrome) 30.dp else 120.dp))
         }
     }
     askDelete?.let { r ->
@@ -187,6 +189,7 @@ fun DailyReportEditScreen(
     var transport by remember { mutableStateOf(Transport.VEHICLE) }
     var vehicleId by remember { mutableStateOf<Long?>(null) }
     var areas by remember { mutableStateOf("") }
+    val weather = remember { mutableStateListOf<Weather>() }
     val wildlife = remember { mutableStateListOf<WildlifeCount>() }
     var destruction by remember { mutableStateOf(false) }
     var poaching by remember { mutableStateOf(false) }
@@ -207,6 +210,7 @@ fun DailyReportEditScreen(
         if (r != null) {
             transport = r.transport; vehicleId = r.vehicleId; areas = r.areas
             wildlife.clear(); wildlife.addAll(r.wildlife)
+            weather.clear(); weather.addAll(r.weather)
             destruction = r.destruction; poaching = r.poaching; violationText = r.violationText
             description = r.description; events = r.events
             withContext(Dispatchers.IO) { c.files.loadBitmap(r.signaturePath, 900) }?.let { sig.existing = it.asImageBitmap() }
@@ -214,9 +218,7 @@ fun DailyReportEditScreen(
             val def = withContext(Dispatchers.IO) { c.settingsRepository.getDefaultVehicleId() }
             vehicleId = vs.firstOrNull { it.id == def }?.id ?: vs.firstOrNull()?.id
             if (vs.isEmpty()) transport = Transport.FOOT
-            if (areas.isBlank()) areas = listOfNotNull(
-                p?.protectedArea?.let { ir.mohitban.app.domain.model.AreaTypes.title(it) }?.takeIf { it.isNotBlank() },
-            ).joinToString("")
+            // the monitored areas are typed by the ranger on purpose: no area is filled in for him
         }
         // species sent from the recognition screen wait here until the form opens
         withContext(Dispatchers.IO) { ir.mohitban.app.ai.PendingWildlife.take(context) }.forEach { name ->
@@ -267,6 +269,7 @@ fun DailyReportEditScreen(
                         destruction = destruction, poaching = poaching, violationText = if (destruction || poaching) violationText.trim() else "",
                         description = description.trim(), events = events.trim(), signaturePath = path,
                         createdAt = old?.createdAt ?: System.currentTimeMillis(), editedAt = if (old != null) System.currentTimeMillis() else null,
+                        weather = weather.toList(),
                     ),
                 )
             }.getOrNull() }
@@ -334,6 +337,15 @@ fun DailyReportEditScreen(
                     }
                     OutlinePill("ثبت وسیله‌ی جدید", onAddVehicle, Modifier.fillMaxWidth().padding(top = 8.dp), icon = Icons.Outlined.Add)
                     if (showErrors && errVehicle) Err("وسیله‌ی نقلیه را انتخاب یا ثبت کنید، یا «پیاده» را بزنید.")
+                }
+
+                // ---------------- weather
+                SectionTitle("شرایط جوی")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Weather.entries.forEach { wx ->
+                        val on = wx in weather
+                        Choice(wx.title, null, on, Modifier.width(100.dp)) { if (on) weather.remove(wx) else weather.add(wx) }
+                    }
                 }
 
                 // ---------------- areas
@@ -429,7 +441,19 @@ private fun WildlifeEditor(list: MutableList<WildlifeCount>) {
         ) {
             Text("${(i + 1).fa()}. ${w.species}", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = MColors.Ink, modifier = Modifier.weight(1f))
             RoundBtn(Icons.Outlined.Remove, "کم کردن") { if (w.count > 1) list[i] = w.copy(count = w.count - 1) }
-            Text(w.count.fa(), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = MColors.Green, modifier = Modifier.width(44.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            // the count can be typed by hand (any number up to 9999), not only stepped with − / +
+            androidx.compose.foundation.text.BasicTextField(
+                value = if (w.count == 0) "" else w.count.toString(),
+                onValueChange = { raw ->
+                    val digits = raw.map { ch -> when (ch) { in '۰'..'۹' -> '0' + (ch - '۰'); in '٠'..'٩' -> '0' + (ch - '٠'); else -> ch } }
+                        .filter { it in '0'..'9' }.joinToString("").take(4)
+                    list[i] = w.copy(count = digits.toIntOrNull() ?: 0)
+                },
+                singleLine = true,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                textStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black, color = MColors.Green, textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+                modifier = Modifier.width(60.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFFF1F7F3)).padding(vertical = 6.dp),
+            )
             RoundBtn(Icons.Outlined.Add, "زیاد کردن") { if (w.count < 9999) list[i] = w.copy(count = w.count + 1) }
             Spacer(Modifier.width(6.dp))
             RoundBtn(Icons.Outlined.Close, "حذف", tint = MColors.Error) { list.removeAt(i) }
