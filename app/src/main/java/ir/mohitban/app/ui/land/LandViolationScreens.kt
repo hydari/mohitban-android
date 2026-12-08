@@ -201,17 +201,35 @@ fun LandViolationEditScreen(id: Long, onBack: () -> Unit, onSaved: (Long) -> Uni
         loaded = true
     }
 
-    /** Takes the position of slot [slot] from the GPS (waits a little for a good fix) and names the place if still empty. */
+    // the slot waiting for the location permission: it is captured as soon as the ranger allows it
+    var pendingSlot by remember { mutableStateOf(-1) }
+    // the slot whose position is wanted while the GPS is off (the ranger is asked to switch it on)
+    var locationOff by remember { mutableStateOf(-1) }
+    // the GPS state is watched, so the warning shows at once when it is off and disappears when it is on
+    var gpsOffNow by remember { mutableStateOf(!GpsLocation.isGpsOn(context)) }
+    LaunchedEffect(Unit) { while (true) { gpsOffNow = !GpsLocation.isGpsOn(context); kotlinx.coroutines.delay(2000) } }
+
+    /** Takes the position of slot [slot] from the GPS (waits for a fix) and names the place if still empty. */
     fun capture(slot: Int) {
         if (locating >= 0) return
+        if (!GpsLocation.isGpsOn(context)) { locationOff = slot; return }
         locating = slot
         scope.launch {
             var best: ir.mohitban.app.gasht.Fix? = null
-            runCatching { withTimeoutOrNull(25_000) { GpsLocation.updates(context).first { best = it; (it.accuracy ?: 99f) <= 15f } } }
+            // a good fix (within 30 m) is taken at once; otherwise the best one seen in 20 s
+            runCatching {
+                withTimeoutOrNull(20_000) {
+                    GpsLocation.updates(context).collect { f ->
+                        best = f
+                        if ((f.accuracy ?: 99f) <= 30f) throw kotlinx.coroutines.CancellationException("good fix")
+                    }
+                }
+            }
             val fix = best
             locating = -1
             if (fix == null) {
-                Toast.makeText(context, if (GpsLocation.isGpsOn(context)) "موقعیت دریافت نشد؛ به فضای باز بروید و دوباره بزنید" else "GPS گوشی را روشن کنید", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, if (GpsLocation.isGpsOn(context)) "موقعیت دریافت نشد؛ به فضای باز بروید و دوباره بزنید" else "GPS گوشی خاموش است؛ آن را روشن کنید", Toast.LENGTH_LONG).show()
+                if (!GpsLocation.isGpsOn(context)) locationOff = slot
                 return@launch
             }
             if (slot < points.size) points[slot] = fix.point else points.add(fix.point)
@@ -226,10 +244,28 @@ fun LandViolationEditScreen(id: Long, onBack: () -> Unit, onSaved: (Long) -> Uni
         }
     }
     val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (!granted) Toast.makeText(context, "برای ثبت موقعیت، دسترسی به مکان لازم است", Toast.LENGTH_LONG).show()
+        val s = pendingSlot
+        pendingSlot = -1
+        if (granted && s >= 0) capture(s)
+        else if (!granted) Toast.makeText(context, "برای ثبت موقعیت، دسترسی به مکان لازم است", Toast.LENGTH_LONG).show()
     }
     fun captureOrAsk(slot: Int) {
-        if (GpsLocation.hasPermission(context)) capture(slot) else askPermission.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+        if (!GpsLocation.hasPermission(context)) { pendingSlot = slot; askPermission.launch(Manifest.permission.ACCESS_FINE_LOCATION) }
+        else capture(slot)
+    }
+    if (locationOff >= 0) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { locationOff = -1 },
+            title = { Text("موقعیت مکانی خاموش است") },
+            text = { Text("برای ثبت نقطه‌ی تخلف، GPS گوشی باید روشن باشد. GPS را روشن کنید و سپس دوباره دکمه‌ی موقعیت را بزنید.") },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    locationOff = -1
+                    runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                }) { Text("روشن کردن GPS") }
+            },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { locationOff = -1 }) { Text("انصراف") } },
+        )
     }
 
     val need = mode.count
@@ -314,6 +350,15 @@ fun LandViolationEditScreen(id: Long, onBack: () -> Unit, onSaved: (Long) -> Uni
                 }
 
                 SectionTitle("موقعیت مکانی")
+                if (gpsOffNow) Row(
+                    Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFFFDECEA))
+                        .clickable { runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("موقعیت مکانی (GPS) خاموش است. برای ثبت نقطه، آن را روشن کنید.", style = MaterialTheme.typography.labelMedium, color = MColors.Error, modifier = Modifier.weight(1f))
+                    Text("روشن کردن", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = MColors.Error, modifier = Modifier.padding(start = 8.dp))
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PointMode.entries.forEach { m ->
                         val on = mode == m

@@ -31,6 +31,7 @@ import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Assignment
 import androidx.compose.material.icons.outlined.Assessment
+import androidx.compose.material.icons.outlined.Terrain
 import androidx.compose.material.icons.outlined.ImageSearch
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.DirectionsCar
@@ -188,6 +189,7 @@ fun DashboardScreen(
     onGasht: () -> Unit,
     onTab: (MainTab) -> Unit,
     onDaily: () -> Unit = {},
+    onLand: () -> Unit = {},
     onIdentify: () -> Unit = {},
 ) {
     val vm = appViewModel { c, _ -> DashboardViewModel(c.profileRepository, c.fuelRepository, c.settingsRepository) }
@@ -429,6 +431,9 @@ fun DashboardScreen(
                 Row(Modifier.fillMaxWidth().padding(top = 12.dp).staggerIn(9, "dash"), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     QuickTile(Icons.Outlined.DirectionsCar, "وسایل نقلیه", "${state.vehicleCount.fa()} وسیله | پلاک‌ها", Modifier.weight(1f), onVehicle, Color(0xFF1F9A8A))
                     QuickTile(Icons.Outlined.Settings, "تنظیمات", "نرخ‌ها و پشتیبان", Modifier.weight(1f), onSettings, Color(0xFF5F6F7A))
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 12.dp).staggerIn(9, "dash"), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    QuickTile(Icons.Outlined.Terrain, "تخلف اراضی ملی", "ثبت متخلف و موقعیت تخلف", Modifier.weight(1f), onLand, Color(0xFFC62828))
                 }
 
                 // ---------- alerts entry (details in their own page) ----------

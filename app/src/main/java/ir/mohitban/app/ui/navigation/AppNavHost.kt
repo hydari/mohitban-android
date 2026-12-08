@@ -281,6 +281,7 @@ fun AppNavHost(openReportsRequest: Int = 0, openShiftRequest: Int = 0, openGasht
                 onGasht = { nav.openTab(MainTab.GASHT) },
                 onDaily = { nav.navigate(Routes.DAILY) },
                 onIdentify = { nav.navigate(Routes.IDENTIFY) },
+                onLand = { nav.navigate(Routes.landEdit()) },
                 onTab = { nav.openTab(it) },
             )
         }
