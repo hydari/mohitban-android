@@ -138,6 +138,16 @@ fun AppNavHost(openReportsRequest: Int = 0, openShiftRequest: Int = 0, openGasht
     LaunchedEffect(openUpdateRequest, started) {
         if (openUpdateRequest > 0 && started) { updateAsked = (update as? ir.mohitban.app.update.UpdateState.Available)?.release?.versionCode; nav.openTab(MainTab.SETTINGS) }
     }
+    // Android's "install this update?" screen is opened from here, from the app's own window
+    val installScreen by ir.mohitban.app.update.AppUpdate.confirm.collectAsState()
+    LaunchedEffect(installScreen) {
+        val screen = installScreen ?: return@LaunchedEffect
+        ir.mohitban.app.update.AppUpdate.confirm.value = null
+        runCatching { context.startActivity(screen) }
+            .onSuccess { ir.mohitban.app.update.AppUpdate.installScreenShown(context) }
+            // not opened: the notification (already posted, or posted now) carries the same screen
+            .onFailure { ir.mohitban.app.update.AppUpdate.notifyInstall(context, screen) }
+    }
     val offered = (update as? ir.mohitban.app.update.UpdateState.Available)?.release
     // only over the app itself: never over the lock screen or an emergency alert
     val appOpen = ir.mohitban.app.security.AppLockStatus.open

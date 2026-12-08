@@ -74,6 +74,21 @@ jobs:
           mkdir -p out
           cp app/build/outputs/apk/release/*.apk out/Mohityar.apk
 
+      - name: Check the APK (signature, integrity, alignment)
+        continue-on-error: true
+        run: |
+          # shown as notices on the run page, so a "package appears to be invalid" can be traced without the phone
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          SIGN=$("$BT/apksigner" verify --verbose --print-certs out/Mohityar.apk 2>&1 | grep -E "Verifies|Verified using|certificate SHA-256|DOES NOT|ERROR" | tr '\n' ' ')
+          echo "::notice title=apksigner::$SIGN"
+          ZIPTEST=$(unzip -tq out/Mohityar.apk 2>&1 | tail -1)
+          echo "::notice title=zip integrity::$ZIPTEST"
+          ALIGN=$("$BT/zipalign" -c -P 16 4 out/Mohityar.apk >/dev/null 2>&1 && echo "aligned (16 KB ok)" || echo "NOT aligned for 16 KB pages")
+          echo "::notice title=zipalign::$ALIGN"
+          BADGE=$("$BT/aapt" dump badging out/Mohityar.apk | grep -E "^(package|sdkVersion|targetSdkVersion|native-code)" | tr '\n' ' ')
+          echo "::notice title=badging::$BADGE"
+          echo "size: $(stat -c %s out/Mohityar.apk) sha256: $(sha256sum out/Mohityar.apk | cut -d' ' -f1)"
+
       - name: Package for the update host (muhitban.ir/app/application)
         run: |
           if [ -z "$MOHITBAN_UPDATE_KEY" ]; then

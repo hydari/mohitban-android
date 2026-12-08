@@ -378,6 +378,43 @@ object AppUpdate {
         }
     }
 
+    /**
+     * Android's own "install this update?" screen, waiting to be opened. It is opened from the app's window (see
+     * AppNavHost), because newer Android versions silently refuse to open it from a broadcast receiver; when the
+     * app is not in front a notification carries the same screen.
+     */
+    val confirm = MutableStateFlow<Intent?>(null)
+    private const val INSTALL_NOTIFICATION_ID = 1407
+
+    internal fun offerInstall(context: Context, screen: Intent) {
+        confirm.value = screen
+        notifyInstall(context, screen)
+    }
+
+    /** Only the notification (used when the screen could not be opened directly). */
+    fun notifyInstall(context: Context, screen: Intent) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
+        channel(context)
+        val pi = PendingIntent.getActivity(context, 10, screen, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val n = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_leaf)
+            .setColor(0xFF1F6B3A.toInt())
+            .setContentTitle("نصب به‌روزرسانی محیط‌یار")
+            .setContentText("فایل آماده است. برای نصب بزنید.")
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+        runCatching { NotificationManagerCompat.from(context).notify(INSTALL_NOTIFICATION_ID, n) }
+    }
+
+    /** The confirmation screen was opened (or the install ended): the waiting notification is not needed any more. */
+    fun installScreenShown(context: Context) {
+        confirm.value = null
+        runCatching { NotificationManagerCompat.from(context).cancel(INSTALL_NOTIFICATION_ID) }
+    }
+
     internal fun installFailed(message: String) {
         val r = (_state.value as? UpdateState.Available)?.release ?: (_state.value as? UpdateState.Failed)?.release
         _state.value = UpdateState.Failed(message, r)
@@ -440,19 +477,23 @@ class UpdateInstallReceiver : BroadcastReceiver() {
         when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 // Android's own "do you want to install this update?" screen
-                val confirm = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java) ?: return
-                confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                runCatching { context.startActivity(confirm) }
-                    .onFailure { AppUpdate.installFailed("صفحه‌ی نصب باز نشد. دوباره «نصب» را بزنید.") }
+                val screen = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java)
+                if (screen == null) AppUpdate.installFailed("صفحه‌ی نصب از سیستم نرسید. دوباره «به‌روزرسانی» را بزنید.")
+                else AppUpdate.offerInstall(context, screen)
             }
-            PackageInstaller.STATUS_SUCCESS -> AppUpdate.cleanup(context)
-            PackageInstaller.STATUS_FAILURE_ABORTED -> AppUpdate.installFailed("نصب لغو شد.")
+            PackageInstaller.STATUS_SUCCESS -> { AppUpdate.installScreenShown(context); AppUpdate.cleanup(context) }
+            PackageInstaller.STATUS_FAILURE_ABORTED -> { AppUpdate.installScreenShown(context); AppUpdate.installFailed("نصب لغو شد.") }
             else -> {
+                AppUpdate.installScreenShown(context)
                 val why = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
                 AppUpdate.installFailed(
-                    if (status == PackageInstaller.STATUS_FAILURE_CONFLICT || status == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE)
-                        "این نسخه با برنامه‌ی نصب‌شده سازگار نیست (امضای متفاوت)."
-                    else "نصب انجام نشد. ${why}".trim(),
+                    when (status) {
+                        PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE ->
+                            "این نسخه با برنامه‌ی نصب‌شده سازگار نیست (امضای متفاوت). از تنظیمات پشتیبان بگیرید، برنامه را پاک و نسخه‌ی جدید را نصب کنید. $why".trim()
+                        PackageInstaller.STATUS_FAILURE_INVALID -> "اندروید فایل نصب را معتبر نمی‌داند. $why".trim()
+                        PackageInstaller.STATUS_FAILURE_STORAGE -> "فضای گوشی برای نصب کافی نیست. $why".trim()
+                        else -> "نصب انجام نشد (کد ${status}). $why".trim()
+                    },
                 )
             }
         }
