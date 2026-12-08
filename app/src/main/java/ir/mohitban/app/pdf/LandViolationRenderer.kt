@@ -14,6 +14,11 @@ import ir.mohitban.app.core.jalali.JalaliDate
 import ir.mohitban.app.core.text.fa
 import ir.mohitban.app.data.files.FileStore
 import ir.mohitban.app.gasht.CoordFormat
+import ir.mohitban.app.gasht.MapRender
+import ir.mohitban.app.gasht.MapSet
+import ir.mohitban.app.gasht.MapStore
+import ir.mohitban.app.gasht.OfflineMap
+import ir.mohitban.app.gasht.TileSource
 import ir.mohitban.app.land.LandViolation
 import ir.mohitban.app.land.PointMode
 import ir.mohitban.app.pdf.PdfKit.Align
@@ -71,11 +76,22 @@ class LandViolationRenderer(private val context: Context, private val files: Fil
 
     fun createPdf(v: LandViolation): File {
         val sig = files.loadBitmap(v.signaturePath, 900)
-        val probe = PdfDocument()
-        val pages = runCatching { layout(Writer(probe, v, 0), sig) }.getOrDefault(1)
-        probe.close()
-        val doc = PdfDocument()
-        layout(Writer(doc, v, pages), sig)
+        // the same offline map the patrol screen uses; without a downloaded map the plan is drawn from the points only
+        val maps = MapStore.list(context).mapNotNull { runCatching { OfflineMap(it) }.getOrNull() }
+        val tiles: TileSource? = if (maps.isEmpty()) null else MapSet(maps)
+        try {
+            val probe = PdfDocument()
+            val pages = runCatching { layout(Writer(probe, v, 0), sig, tiles) }.getOrDefault(1)
+            probe.close()
+            val doc = PdfDocument()
+            layout(Writer(doc, v, pages), sig, tiles)
+            return write(doc, v, sig)
+        } finally {
+            maps.forEach { runCatching { it.close() } }
+        }
+    }
+
+    private fun write(doc: PdfDocument, v: LandViolation, sig: Bitmap?): File {
         val day = JalaliDate.fromJdn(v.jdn).format().replace('/', '-')
         val out = File(files.cacheDir, "land-violation-$day-${v.id}.pdf")
         FileOutputStream(out).use { doc.writeTo(it) }
@@ -84,7 +100,7 @@ class LandViolationRenderer(private val context: Context, private val files: Fil
         return out
     }
 
-    private fun layout(w: Writer, sig: Bitmap?): Int {
+    private fun layout(w: Writer, sig: Bitmap?, tiles: TileSource?): Int {
         val v = w.v
         w.newPage()
         letter(w, v)
@@ -99,7 +115,7 @@ class LandViolationRenderer(private val context: Context, private val files: Fil
             "روستا" to v.village, "نام محلی" to v.localName,
         ))
         points(w, v)
-        if (v.points.isNotEmpty()) sketch(w, v)
+        if (v.points.isNotEmpty()) sketch(w, v, tiles)
         textBlock(w, "شرح تخلف", v.description.ifBlank { "—" })
         kvRows(w, listOf("همکار محیط زیست" to v.colleague.ifBlank { "—" }, "تاریخ تنظیم" to JalaliDate.fromJdn(v.jdn).formatLong().fa()), title = "همکار حاضر")
         signatures(w, v, sig)
@@ -237,8 +253,33 @@ class LandViolationRenderer(private val context: Context, private val files: Fil
         }
     }
 
-    /** A small plan of the plot: the ring of points numbered, or the single point. */
-    private fun sketch(w: Writer, v: LandViolation) {
+    /**
+     * The plan of the plot ("ترسیم محدوده"): the downloaded patrol map under the area and the points, numbered; the
+     * online address of each point is listed under it. Without a map the drawing is made from the points alone.
+     */
+    private fun sketch(w: Writer, v: LandViolation, tiles: TileSource?) {
+        val pic = tiles?.let { MapRender.render(it, if (v.mode == PointMode.AREA) v.points else emptyList(), v.points, 1100, 620) }
+        if (pic == null) { vectorSketch(w, v); addresses(w, v); return }
+        val h = 230f
+        w.need(h + 30f)
+        section(w, "ترسیم محدوده (نقشه‌ی گشت‌یار)")
+        val box = RectF(M, w.y, W - M, w.y + h)
+        w.c.drawRoundRect(box, 5f, 5f, PdfKit.stroke(0.7f, Color.rgb(200, 209, 195)))
+        PdfKit.bitmapFit(w.c, pic, RectF(box.left + 4f, box.top + 4f, box.right - 4f, box.bottom - 4f))
+        pic.recycle()
+        w.y = box.bottom + 8f
+        addresses(w, v)
+    }
+
+    /** The online addresses of the points, in the order of the points table. */
+    private fun addresses(w: Writer, v: LandViolation) {
+        val list = v.points.indices.mapNotNull { i -> v.addresses.getOrNull(i)?.takeIf { it.isNotBlank() }?.let { "${(i + 1).fa()}. $it" } }
+        if (list.isEmpty()) return
+        textBlock(w, "نشانی نقطه‌ها (از استعلام آنلاین)", list.joinToString("\n"))
+    }
+
+    /** A small plan of the plot without a map: the ring of points numbered, or the single point. */
+    private fun vectorSketch(w: Writer, v: LandViolation) {
         val h = 150f
         w.need(h + 30f)
         section(w, "ترسیم محدوده")

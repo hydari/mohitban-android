@@ -33,6 +33,8 @@ data class LandViolation(
     val localName: String,
     val mode: PointMode,
     val points: List<GeoPoint>,
+    /** Online address of each point (same order as [points]); empty when the phone had no internet. */
+    val addresses: List<String> = emptyList(),
     // what
     val description: String,
     val colleague: String,
@@ -75,7 +77,7 @@ object LandViolationStore {
     @Synchronized
     fun all(context: Context): List<LandViolation> = runCatching {
         val f = file(context)
-        if (!f.exists()) return emptyList()
+        if (!f.exists()) return@runCatching emptyList()
         fromJsonArray(JSONArray(f.readText(Charsets.UTF_8)))
     }.getOrDefault(emptyList()).sortedWith(compareByDescending<LandViolation> { it.jdn }.thenByDescending { it.createdAt })
 
@@ -123,6 +125,7 @@ object LandViolationStore {
         put("county", v.county); put("district", v.district); put("village", v.village); put("localName", v.localName)
         put("mode", v.mode.name)
         put("points", JSONArray().apply { v.points.forEach { put(JSONArray().put(it.lat).put(it.lon)) } })
+        put("addresses", JSONArray().apply { v.addresses.forEach { put(it) } })
         put("description", v.description); put("colleague", v.colleague)
         put("rangerName", v.rangerName); put("rangerGrade", v.rangerGrade); put("rangerRank", v.rangerRank)
         put("rangerNationalId", v.rangerNationalId); put("station", v.station); put("province", v.province)
@@ -141,6 +144,7 @@ object LandViolationStore {
             points = if (pts == null) emptyList() else (0 until pts.length()).mapNotNull { i ->
                 pts.optJSONArray(i)?.let { a -> GeoPoint(a.optDouble(0), a.optDouble(1)) }
             },
+            addresses = o.optJSONArray("addresses")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList(),
             description = o.optString("description"), colleague = o.optString("colleague"),
             rangerName = o.optString("rangerName"), rangerGrade = o.optString("rangerGrade"), rangerRank = o.optString("rangerRank"),
             rangerNationalId = o.optString("rangerNationalId"), station = o.optString("station"), province = o.optString("province"),
