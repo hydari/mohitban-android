@@ -1,0 +1,33 @@
+out:
+total 319808
+drwxr-xr-x  3 runner runner      4096 Dec  8 21:57 .
+drwxr-xr-x 12 runner runner      4096 Dec  8 21:35 ..
+-rw-r--r--  1 runner runner 327467008 Dec  8 21:57 azarbaijan-sharghi.mbtiles
+drwxr-xr-x  2 runner runner      4096 Dec  8 21:57 preview
+
+work:
+total 7497248
+drwxr-xr-x  5 runner runner       4096 Dec  8 21:53 .
+drwxr-xr-x 12 runner runner       4096 Dec  8 21:35 ..
+-rw-r--r--  1 runner runner   17852735 Dec  8 21:51 area.osm.pbf
+-rw-r--r--  1 runner runner  307269713 Dec  8 21:54 composite.tif
+-rw-r--r--  1 runner runner  107728044 Dec  8 21:52 contour.tif
+-rw-r--r--  1 runner runner  340733952 Dec  8 21:47 contours.gpkg
+drwxr-xr-x  2 runner runner       4096 Dec  8 21:35 dem
+-rw-r--r--  1 runner runner 4960259297 Dec  8 21:44 dem.tif
+drwxr-xr-x  2 runner runner       4096 Dec  8 21:36 dem30
+-rw-r--r--  1 runner runner       5942 Dec  8 21:36 dem30.vrt
+-rw-r--r--  1 runner runner  575199780 Dec  8 21:47 dem40.tif
+drwxr-xr-x  2 runner runner       4096 Dec  8 21:36 dem90
+-rw-r--r--  1 runner runner       9361 Dec  8 21:36 dem90.vrt
+-rw-r--r--  1 runner runner   14659453 Dec  8 21:51 features.osm.pbf
+-rw-r--r--  1 runner runner  905031907 Dec  8 21:45 hill.tif
+-rw-r--r--  1 runner runner  230422578 Dec  8 21:51 iran.osm.pbf
+-rw-r--r--  1 runner runner    5007323 Dec  8 21:52 landcover.tif
+-rw-r--r--  1 runner runner   55701504 Dec  8 21:51 osm_lines.gpkg
+-rw-r--r--  1 runner runner   10919936 Dec  8 21:51 osm_multipolygons.gpkg
+-rw-r--r--  1 runner runner    2203648 Dec  8 21:51 osm_points.gpkg
+-rw-r--r--  1 runner runner    4787860 Dec  8 21:53 river.tif
+-rw-r--r--  1 runner runner   17554450 Dec  8 21:53 road.tif
+-rw-r--r--  1 runner runner  118635321 Dec  8 21:47 tint.tif
+-rw-r--r--  1 runner runner    3135746 Dec  8 21:53 water.tif
