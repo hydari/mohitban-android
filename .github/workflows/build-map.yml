@@ -1,5 +1,8 @@
 name: ساخت نقشه آفلاین
 
+permissions:
+  contents: write
+
 on:
   push:
     branches: [ main ]
@@ -7,18 +10,23 @@ on:
       - 'maps/**'
       - '.github/workflows/build-map.yml'
   workflow_dispatch:
+    inputs:
+      quality:
+        description: "medium (the map the app has) or high (zoom 16, crisper, bigger file)"
+        required: false
+        default: "medium"
+        type: choice
+        options: [ medium, high ]
 
-permissions:
-  contents: write
-
+# a high-quality build and a normal one run side by side (they are different maps)
 concurrency:
-  group: build-map
+  group: build-map-${{ github.event.inputs.quality || 'medium' }}
   cancel-in-progress: true
 
 jobs:
   azarbaijan-sharghi:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 300
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -36,9 +44,11 @@ jobs:
           df -h .
 
       - name: Build map
+        env:
+          QUALITY: ${{ github.event.inputs.quality || 'medium' }}
         run: |
           set -o pipefail
-          bash maps/build_map.sh azarbaijan-sharghi 44.95 36.65 48.45 39.45 "آذربایجان شرقی — نقشه توپوگرافی" 2>&1 | tee map.log
+          bash maps/build_map.sh azarbaijan-sharghi 44.95 36.65 48.45 39.45 "آذربایجان شرقی — نقشه توپوگرافی" "$QUALITY" 2>&1 | tee map.log
 
       - name: Publish previews and log (branch map-previews)
         if: always()
@@ -65,15 +75,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           MOHITBAN_KEY_PASSWORD: ${{ secrets.MOHITBAN_KEY_PASSWORD }}
+          QUALITY: ${{ github.event.inputs.quality || 'medium' }}
         run: |
           # the map itself is never public: only an encrypted copy is kept here, for cutting county maps
+          SUFFIX=""; [ "$QUALITY" = "high" ] && SUFFIX="-high"
+          TAG="map-azarbaijan-sharghi$SUFFIX"
           openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:MOHITBAN_KEY_PASSWORD \
-            -in out/azarbaijan-sharghi.mbtiles -out out/azarbaijan-sharghi.mbtiles.enc
+            -in "out/azarbaijan-sharghi$SUFFIX.mbtiles" -out "out/azarbaijan-sharghi$SUFFIX.mbtiles.enc"
           ls -la out
-          gh release delete map-azarbaijan-sharghi --repo "${{ github.repository }}" --cleanup-tag -y || true
+          gh release delete "$TAG" --repo "${{ github.repository }}" --cleanup-tag -y || true
           gh release delete maps-v1 --repo "${{ github.repository }}" --cleanup-tag -y || true
-          gh release create map-azarbaijan-sharghi out/azarbaijan-sharghi.mbtiles.enc \
+          gh release create "$TAG" "out/azarbaijan-sharghi$SUFFIX.mbtiles.enc" \
             --repo "${{ github.repository }}" \
-            --title "نقشه‌ی آذربایجان شرقی (رمزگذاری‌شده، فقط برای ساخت)" \
-            --notes "نسخه‌ی رمزگذاری‌شده برای ساخت نقشه‌ی شهرستان‌ها. نقشه‌ها فقط از داخل اپلیکیشن محیط‌یار دانلود می‌شوند. (ساخت شماره ${{ github.run_number }})" \
+            --title "نقشه‌ی آذربایجان شرقی ($QUALITY، رمزگذاری‌شده، فقط برای ساخت)" \
+            --notes "نسخه‌ی رمزگذاری‌شده برای ساخت نقشه‌ی شهرستان‌ها ($QUALITY). نقشه‌ها فقط از داخل اپلیکیشن محیط‌یار دانلود می‌شوند. (ساخت شماره ${{ github.run_number }})" \
             --latest=false

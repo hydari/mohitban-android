@@ -18,15 +18,23 @@ import ir.mohitban.app.domain.model.RangerProfile
 import ir.mohitban.app.gasht.GeoPoint
 import ir.mohitban.app.pdf.PdfKit.Align
 import ir.mohitban.app.stats.Incident
+import ir.mohitban.app.gasht.Geo
+import ir.mohitban.app.gasht.MapRender
+import ir.mohitban.app.gasht.MapSet
+import ir.mohitban.app.gasht.MapStore
+import ir.mohitban.app.gasht.OfflineMap
+import ir.mohitban.app.gasht.TileSource
 import ir.mohitban.app.stats.PeriodStats
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+
+/** The projection of the map on the page (see [MapRender.Frame]). */
+private typealias View = MapRender.Frame
 
 /**
  * The official periodic statistics report (monthly, quarterly, six-monthly or yearly) for the department.
@@ -51,7 +59,7 @@ class StatsReportRenderer(private val context: Context, private val files: FileS
 
     private val emblem: Bitmap? by lazy { BitmapFactory.decodeResource(context.resources, R.drawable.doe_emblem) }
 
-    private inner class Writer(val doc: PdfDocument, val s: PeriodStats, val p: RangerProfile?, val total: Int) {
+    private inner class Writer(val doc: PdfDocument, val s: PeriodStats, val p: RangerProfile?, val total: Int, val tiles: TileSource?) {
         var number = 0
         var page: PdfDocument.Page? = null
         lateinit var c: Canvas
@@ -82,15 +90,22 @@ class StatsReportRenderer(private val context: Context, private val files: FileS
     }
 
     fun createPdf(s: PeriodStats, p: RangerProfile?): File {
-        val probe = PdfDocument()
-        val pages = runCatching { layout(Writer(probe, s, p, 0)) }.getOrDefault(3)
-        probe.close()
-        val doc = PdfDocument()
-        layout(Writer(doc, s, p, pages))
-        val out = File(files.cacheDir, "stats-${s.range.period.name.lowercase()}-${s.range.year}-${s.range.index}.pdf")
-        FileOutputStream(out).use { doc.writeTo(it) }
-        doc.close()
-        return out
+        // the downloaded county maps of گشت‌یار (the same ones as on the patrol screen); none → plain background
+        val maps = MapStore.list(context).mapNotNull { runCatching { OfflineMap(it) }.getOrNull() }
+        val tiles: TileSource? = if (maps.isEmpty()) null else MapSet(maps)
+        try {
+            val probe = PdfDocument()
+            val pages = runCatching { layout(Writer(probe, s, p, 0, tiles)) }.getOrDefault(3)
+            probe.close()
+            val doc = PdfDocument()
+            layout(Writer(doc, s, p, pages, tiles))
+            val out = File(files.cacheDir, "stats-${s.range.period.name.lowercase()}-${s.range.year}-${s.range.index}.pdf")
+            FileOutputStream(out).use { doc.writeTo(it) }
+            doc.close()
+            return out
+        } finally {
+            maps.forEach { runCatching { it.close() } }
+        }
     }
 
     private fun layout(w: Writer): Int {
@@ -293,19 +308,6 @@ class StatsReportRenderer(private val context: Context, private val files: FileS
 
     // ------------------------------------------------------------------ maps (page 2)
 
-    private class View(val minLat: Double, val maxLat: Double, val minLon: Double, val maxLon: Double, val box: RectF) {
-        val k = cos(Math.toRadians((minLat + maxLat) / 2))
-        private val spanX = ((maxLon - minLon) * k).coerceAtLeast(1e-6)
-        private val spanY = (maxLat - minLat).coerceAtLeast(1e-6)
-        val scale = min(box.width() / spanX, box.height() / spanY).toFloat()
-        private val ox = box.centerX() - (spanX * scale / 2).toFloat()
-        private val oy = box.centerY() + (spanY * scale / 2).toFloat()
-        fun x(p: GeoPoint) = ox + (((p.lon - minLon) * k) * scale).toFloat()
-        fun y(p: GeoPoint) = oy - ((p.lat - minLat) * scale).toFloat()
-        /** Metres per point on the page. */
-        val metresPerPt: Double get() = 111_320.0 / scale
-    }
-
     private fun mapsPage(w: Writer, s: PeriodStats) {
         val pts = s.incidents.map { it.point } + s.tracks.flatten()
         val mapH = 314f
@@ -329,16 +331,13 @@ class StatsReportRenderer(private val context: Context, private val files: FileS
             PdfKit.line(c, "(مسیر گشت، نقطه‌ی تخلف و آتش‌سوزی را در گشت‌یار ثبت کنید.)", box.centerX(), box.centerY() + 16f, PdfKit.text(8.5f, false, PdfKit.MUTED), Align.CENTER)
             return
         }
-        var minLat = pts.minOf { it.lat }; var maxLat = pts.maxOf { it.lat }
-        var minLon = pts.minOf { it.lon }; var maxLon = pts.maxOf { it.lon }
-        // a margin around the data, and a minimum extent so a single point is not magnified endlessly
-        val padLat = max((maxLat - minLat) * 0.08, 0.002); val padLon = max((maxLon - minLon) * 0.08, 0.002)
-        minLat -= padLat; maxLat += padLat; minLon -= padLon; maxLon += padLon
+        // the map of the downloaded county maps of گشت‌یار, drawn the same way as on the screen; without a map, a grid
         val inner = RectF(box.left + 30f, box.top + 14f, box.right - 14f, box.bottom - 24f)
-        val v = View(minLat, maxLat, minLon, maxLon, inner)
+        val v = MapRender.frame(pts, inner.left, inner.top, inner.width(), inner.height())
         c.save()
         c.clipRect(box)
-        grid(c, v, box)
+        val drawn = w.tiles?.let { MapRender.drawTiles(c, it, v) } ?: false
+        if (!drawn) grid(c, v, box)
         layer(c, v)
         c.restore()
         scaleBar(c, v, box)
@@ -354,23 +353,29 @@ class StatsReportRenderer(private val context: Context, private val files: FileS
         return listOf(0.0005, 0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0).firstOrNull { it >= raw } ?: 5.0
     }
 
+    /** Plain background with the latitude and longitude lines, used when no map is downloaded. */
     private fun grid(c: Canvas, v: View, box: RectF) {
         val line = PdfKit.stroke(0.4f, Color.rgb(222, 229, 218))
         val lab = PdfKit.text(6.5f, false, PdfKit.MUTED)
-        val sLat = niceStep(v.maxLat - v.minLat)
-        var lat = Math.ceil(v.minLat / sLat) * sLat
-        while (lat <= v.maxLat) {
-            val yy = v.y(GeoPoint(lat, v.minLon))
+        c.drawRect(box, PdfKit.fill(Color.rgb(244, 247, 242)))
+        val west = Geo.fromMercator(v.cx - v.width / 2 * v.mpp, v.cy).lon
+        val east = Geo.fromMercator(v.cx + v.width / 2 * v.mpp, v.cy).lon
+        val south = Geo.fromMercator(v.cx, v.cy - v.height / 2 * v.mpp).lat
+        val north = Geo.fromMercator(v.cx, v.cy + v.height / 2 * v.mpp).lat
+        val sLat = niceStep(north - south)
+        var lat = Math.ceil(south / sLat) * sLat
+        while (lat <= north) {
+            val yy = v.y(GeoPoint(lat, west))
             if (yy > box.top + 6f && yy < box.bottom - 6f) {
                 c.drawLine(box.left + 28f, yy, box.right, yy, line)
                 PdfKit.line(c, String.format(Locale.US, "%.3f", lat), box.left + 26f, yy + 2.5f, lab, Align.RIGHT)
             }
             lat += sLat
         }
-        val sLon = niceStep((v.maxLon - v.minLon))
-        var lon = Math.ceil(v.minLon / sLon) * sLon
-        while (lon <= v.maxLon) {
-            val xx = v.x(GeoPoint(v.minLat, lon))
+        val sLon = niceStep(east - west)
+        var lon = Math.ceil(west / sLon) * sLon
+        while (lon <= east) {
+            val xx = v.x(GeoPoint(south, lon))
             if (xx > box.left + 34f && xx < box.right - 6f) {
                 c.drawLine(xx, box.top, xx, box.bottom - 16f, line)
                 PdfKit.line(c, String.format(Locale.US, "%.3f", lon), xx, box.bottom - 6f, lab, Align.CENTER)

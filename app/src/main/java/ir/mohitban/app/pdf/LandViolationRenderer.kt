@@ -254,28 +254,34 @@ class LandViolationRenderer(private val context: Context, private val files: Fil
     }
 
     /**
-     * The plan of the plot ("ترسیم محدوده"): the downloaded patrol map under the area and the points, numbered; the
-     * online address of each point is listed under it. Without a map the drawing is made from the points alone.
+     * The plan of the plot ("ترسیم محدوده"): the downloaded patrol map (the same as گشت‌یار) under the area and the
+     * points, numbered. Without a downloaded map the drawing is made from the points alone.
      */
     private fun sketch(w: Writer, v: LandViolation, tiles: TileSource?) {
-        val pic = tiles?.let { MapRender.render(it, if (v.mode == PointMode.AREA) v.points else emptyList(), v.points, 1100, 620) }
-        if (pic == null) { vectorSketch(w, v); addresses(w, v); return }
+        if (tiles == null) { vectorSketch(w, v); return }
         val h = 230f
         w.need(h + 30f)
         section(w, "ترسیم محدوده (نقشه‌ی گشت‌یار)")
         val box = RectF(M, w.y, W - M, w.y + h)
         w.c.drawRoundRect(box, 5f, 5f, PdfKit.stroke(0.7f, Color.rgb(200, 209, 195)))
-        PdfKit.bitmapFit(w.c, pic, RectF(box.left + 4f, box.top + 4f, box.right - 4f, box.bottom - 4f))
-        pic.recycle()
+        val f = MapRender.frame(v.points, box.left + 4f, box.top + 4f, box.width() - 8f, box.height() - 8f)
+        w.c.save()
+        w.c.clipRect(box)
+        val drawn = MapRender.drawTiles(w.c, tiles, f)
+        if (!drawn) w.c.drawRect(box, PdfKit.fill(Color.rgb(244, 247, 242)))
+        if (v.mode == PointMode.AREA && v.points.size >= 3) {
+            val path = android.graphics.Path()
+            v.points.forEachIndexed { i, p -> if (i == 0) path.moveTo(f.x(p), f.y(p)) else path.lineTo(f.x(p), f.y(p)) }
+            path.close()
+            w.c.drawPath(path, PdfKit.fill(Color.argb(70, 198, 40, 40)))
+            w.c.drawPath(path, PdfKit.stroke(1.6f, Color.rgb(198, 40, 40)))
+        }
+        v.points.forEachIndexed { i, p ->
+            w.c.drawCircle(f.x(p), f.y(p), 4f, PdfKit.fill(PdfKit.GREEN))
+            PdfKit.line(w.c, (i + 1).fa(), f.x(p) + 7f, f.y(p) - 5f, PdfKit.text(9f, true), Align.LEFT)
+        }
+        w.c.restore()
         w.y = box.bottom + 8f
-        addresses(w, v)
-    }
-
-    /** The online addresses of the points, in the order of the points table. */
-    private fun addresses(w: Writer, v: LandViolation) {
-        val list = v.points.indices.mapNotNull { i -> v.addresses.getOrNull(i)?.takeIf { it.isNotBlank() }?.let { "${(i + 1).fa()}. $it" } }
-        if (list.isEmpty()) return
-        textBlock(w, "نشانی نقطه‌ها (از استعلام آنلاین)", list.joinToString("\n"))
     }
 
     /** A small plan of the plot without a map: the ring of points numbered, or the single point. */

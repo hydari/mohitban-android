@@ -72,7 +72,6 @@ import ir.mohitban.app.gasht.GpsLocation
 import ir.mohitban.app.gasht.MapSet
 import ir.mohitban.app.gasht.MapStore
 import ir.mohitban.app.gasht.OfflineMap
-import ir.mohitban.app.gasht.PlaceLookup
 import ir.mohitban.app.gasht.Whereabouts
 import ir.mohitban.app.land.LandViolation
 import ir.mohitban.app.land.LandViolationStore
@@ -108,11 +107,9 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
 
-/** One point of the form: its position, and the address the internet gave for it. */
+/** One point of the form: its position, and the address stored with it (older reports only). */
 private class Pt(val point: GeoPoint) {
     var addr by mutableStateOf("")
-    /** 0 = asking the internet, 1 = address received, 2 = no answer (no internet or unknown place). */
-    var status by mutableStateOf(0)
 }
 
 private val RED = Color(0xFFC62828)
@@ -239,7 +236,7 @@ fun LandViolationEditScreen(id: Long, onBack: () -> Unit, onSaved: (Long) -> Uni
             county = r.county; district = r.district; village = r.village; localName = r.localName
             mode = r.mode
             pts.clear()
-            r.points.forEachIndexed { i, g -> pts.add(Pt(g).apply { addr = r.addresses.getOrElse(i) { "" }; status = if (addr.isBlank()) 2 else 1 }) }
+            r.points.forEachIndexed { i, g -> pts.add(Pt(g).apply { addr = r.addresses.getOrElse(i) { "" } }) }
             description = r.description; colleague = r.colleague
             withContext(Dispatchers.IO) { c.files.loadBitmap(r.signaturePath, 900) }?.let { sig.existing = it.asImageBitmap() }
         }
@@ -251,14 +248,7 @@ fun LandViolationEditScreen(id: Long, onBack: () -> Unit, onSaved: (Long) -> Uni
         val pt = Pt(g)
         if (slot < pts.size) pts[slot] = pt else pts.add(pt)
         scope.launch {
-            val online = withContext(Dispatchers.IO) { PlaceLookup.reverse(g.lat, g.lon) }
-            pt.status = if (online != null) 1 else 2
-            pt.addr = online?.address.orEmpty()
-            if (online != null) {
-                if (county.isBlank()) county = online.county
-                if (village.isBlank()) village = online.village
-            }
-            // without internet the place is found from the map files on the phone
+            // the place is found from the map files on the phone (no internet is used when a point is taken)
             if (county.isBlank() || village.isBlank()) {
                 val w = withContext(Dispatchers.IO) { runCatching { Whereabouts.locate(context, g) }.getOrNull() }
                 if (w != null) {
@@ -473,13 +463,8 @@ fun LandViolationEditScreen(id: Long, onBack: () -> Unit, onSaved: (Long) -> Uni
                                 }
                             }
                         }
-                        if (p != null) Text(
-                            when (p.status) {
-                                0 -> "در حال استعلام نشانی از اینترنت…"
-                                1 -> "نشانی: ${p.addr}"
-                                else -> "نشانی آنلاین گرفته نشد (اینترنت را بررسی کنید)"
-                            },
-                            style = MaterialTheme.typography.labelSmall, color = if (p.status == 2) MColors.Error else MColors.Ink,
+                        if (p != null && p.addr.isNotBlank()) Text(
+                            "نشانی: ${p.addr}", style = MaterialTheme.typography.labelSmall, color = MColors.Ink,
                             modifier = Modifier.padding(top = 4.dp),
                         )
                     }

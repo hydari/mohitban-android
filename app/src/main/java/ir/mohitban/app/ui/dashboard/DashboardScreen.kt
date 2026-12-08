@@ -373,6 +373,25 @@ fun DashboardScreen(
                     )
                 }
 
+                // ---------- land violation report (right under the daily patrol report) ----------
+                GlassCard(Modifier.fillMaxWidth().padding(top = 12.dp).height(DashH).staggerIn(6, "dash"), dark = true, onClick = onLand) {
+                    CircleIcon(
+                        Icons.Outlined.Terrain, Color(0xFFC62828), Color.White,
+                        size = DashIcon, iconSize = 23.dp, modifier = Modifier.padding(start = 14.dp),
+                    )
+                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                        Text("تخلف اراضی ملی", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = MColors.Ink)
+                        Text(
+                            "ثبت متخلف، موقعیت و نقشه‌ی تخلف برای رئیس اداره",
+                            style = MaterialTheme.typography.labelSmall, color = MColors.Muted, modifier = Modifier.padding(top = 2.dp),
+                        )
+                    }
+                    Icon(
+                        Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = MColors.Muted,
+                        modifier = Modifier.padding(start = 6.dp, end = 14.dp).size(20.dp),
+                    )
+                }
+
                 // ---------- offline bird recognition ----------
                 GlassCard(Modifier.fillMaxWidth().padding(top = 12.dp).height(DashH).staggerIn(5, "dash"), dark = true, onClick = onIdentify) {
                     CircleIcon(
@@ -432,10 +451,6 @@ fun DashboardScreen(
                     QuickTile(Icons.Outlined.DirectionsCar, "وسایل نقلیه", "${state.vehicleCount.fa()} وسیله | پلاک‌ها", Modifier.weight(1f), onVehicle, Color(0xFF1F9A8A))
                     QuickTile(Icons.Outlined.Settings, "تنظیمات", "نرخ‌ها و پشتیبان", Modifier.weight(1f), onSettings, Color(0xFF5F6F7A))
                 }
-                Row(Modifier.fillMaxWidth().padding(top = 12.dp).staggerIn(9, "dash"), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    QuickTile(Icons.Outlined.Terrain, "تخلف اراضی ملی", "ثبت متخلف و موقعیت تخلف", Modifier.weight(1f), onLand, Color(0xFFC62828))
-                }
-
                 // ---------- alerts entry (details in their own page) ----------
                 GlassCard(Modifier.fillMaxWidth().padding(top = 12.dp).height(DashH).staggerIn(10, "dash"), dark = true, onClick = onAlerts) {
                     CircleIcon(

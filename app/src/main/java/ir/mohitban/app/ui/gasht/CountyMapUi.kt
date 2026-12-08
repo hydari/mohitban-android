@@ -168,6 +168,10 @@ fun CountyMapList(vm: GashtViewModel) {
         "فعلاً شهرستان‌های ${all.map { it.province }.distinct().joinToString("، ")}. اینترنت فقط برای همین دانلود به کار می‌رود.",
         style = MaterialTheme.typography.labelSmall, color = MColors.Muted,
     )
+    Text(
+        "کیفیت متوسط: حجم کمتر، زوم تا حد متوسط. کیفیت بالا: جاده‌ها، نام‌ها و آبراهه‌ها واضح‌تر و زوم بیشتر، ولی حجم چند برابر.",
+        style = MaterialTheme.typography.labelSmall, color = MColors.Muted, modifier = Modifier.padding(top = 4.dp),
+    )
     ordered.forEach { m -> CountyRow(vm, m, m == mine, downloads[m.file]) }
 }
 
@@ -184,8 +188,8 @@ private fun CountyRow(vm: GashtViewModel, m: CountyMap, mine: Boolean, d: Downlo
             Text(
                 when {
                     d != null && d.state == Download.State.RUNNING -> "در حال دانلود ${(d.fraction * 100).toInt().fa()}٪"
-                    have -> "روی گوشی | ${mbText(m.size)}"
-                    else -> mbText(m.size)
+                    have -> "روی گوشی | ${m.qualityTitle} | ${mbText(m.size)}"
+                    else -> "${m.qualityTitle} | ${mbText(m.size)}"
                 },
                 style = MaterialTheme.typography.labelSmall, color = if (have) MColors.Green else MColors.Muted,
             )

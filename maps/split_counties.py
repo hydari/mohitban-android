@@ -4,7 +4,10 @@ Cuts a provincial MBTiles map into one small map per county (شهرستان), fo
 the app. A tile is kept when it lies within BUFFER_KM of the county boundary, so a ranger near
 the county edge still sees the land around it. Also writes index.json (the list the app uses).
 
-usage: split_counties.py PROVINCE.mbtiles admin.geojson[.gz] "استان آذربایجان شرقی" OUT_DIR
+usage: split_counties.py PROVINCE.mbtiles admin.geojson[.gz] "استان آذربایجان شرقی" OUT_DIR [medium|high]
+
+A "high" province map (built with build_map.sh ... high) gives county files whose names end in -high and whose
+index entries say "quality": "high". Those entries are added to assets/geo/maps.json, so the app offers both.
 """
 import gzip, hashlib, json, math, os, sqlite3, sys
 import numpy as np
@@ -73,6 +76,10 @@ def norm(s):
 
 def main():
     src, admin_path, province, out = sys.argv[1:5]
+    quality = sys.argv[5] if len(sys.argv) > 5 else 'medium'
+    if quality not in ('medium', 'high'):
+        sys.exit('quality must be medium or high')
+    suffix = '-high' if quality == 'high' else ''
     os.makedirs(out, exist_ok=True)
     admin = load_geojson(admin_path)['features']
     prov = next(f for f in admin if f['properties']['l'] == 4 and norm(f['properties']['n']) == norm(province))
@@ -121,7 +128,7 @@ def main():
                 near[rest] = dist_km(px[rest], py[rest], rings, lat0) <= reach
             keep.extend(idx[ins | near].tolist())
         key = hashlib.md5(clean.encode('utf-8')).hexdigest()[:10]
-        fname = f'county-{key}.mbtiles'
+        fname = f'county-{key}{suffix}.mbtiles'
         path = os.path.join(out, fname)
         if os.path.exists(path):
             os.remove(path)
@@ -148,12 +155,13 @@ def main():
         index.append({
             'name': clean, 'province': province.replace('استان ', '', 1).strip(), 'file': fname, 'size': size, 'sha256': sha,
             'bounds': [round(bw, 5), round(bs, 5), round(be, 5), round(bn, 5)], 'tiles': len(keep),
+            'quality': quality,
         })
         print(f'{clean}: {len(keep)} tiles, {size / 1e6:.1f} MB', flush=True)
 
     index.sort(key=lambda r: r['name'])
     old = []
-    ip = os.path.join(out, 'index.json')
+    ip = os.path.join(out, f'index{suffix}.json')
     with open(ip, 'w', encoding='utf-8') as f:
         json.dump({'version': 1, 'maps': old + index}, f, ensure_ascii=False, indent=1)
     print('total', sum(r['size'] for r in index) / 1e6, 'MB')

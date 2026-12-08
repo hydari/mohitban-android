@@ -23,8 +23,11 @@ data class CountyMap(
     val name: String, val province: String, val file: String, val size: Long, val bounds: DoubleArray,
     /** SHA-256 (hex) of the file as downloaded; when the registry lists it, a download that differs is refused. */
     val sha256: String = "",
+    /** "medium" (the map the app has always had) or "high" (zoom 16: crisper, zooms further, bigger download). */
+    val quality: String = "medium",
 ) {
-    val title: String get() = "شهرستان $name"
+    val title: String get() = "شهرستان $name" + if (quality == "high") " (کیفیت بالا)" else ""
+    val qualityTitle: String get() = if (quality == "high") "کیفیت بالا" else "کیفیت متوسط"
     fun contains(p: GeoPoint) = p.lon in bounds[0]..bounds[2] && p.lat in bounds[1]..bounds[3]
 }
 
@@ -39,7 +42,10 @@ object CountyMaps {
             (0 until (arr?.length() ?: 0)).map { i ->
                 val o = arr!!.getJSONObject(i)
                 val b = o.getJSONArray("bounds")
-                CountyMap(o.getString("name"), o.optString("province"), o.getString("file"), o.optLong("size"), DoubleArray(4) { b.getDouble(it) }, o.optString("sha256"))
+                CountyMap(
+                    o.getString("name"), o.optString("province"), o.getString("file"), o.optLong("size"), DoubleArray(4) { b.getDouble(it) },
+                    o.optString("sha256"), o.optString("quality", "medium").ifBlank { "medium" },
+                )
             }
         }.getOrDefault(emptyList())
         cache = list
@@ -48,10 +54,12 @@ object CountyMaps {
 
     private fun norm(s: String) = s.replace('ي', 'ی').replace('ك', 'ک').replace("‌", "").replace(" ", "").removePrefix("شهرستان").trim()
 
+    /** The map of a county: the medium one when there are both (the offer and the default), else the high one. */
     fun byCounty(context: Context, county: String?): CountyMap? {
         val n = norm(county ?: return null)
         if (n.isEmpty()) return null
-        return all(context).firstOrNull { norm(it.name) == n || norm(it.name).removePrefix("ویژه") == n }
+        return all(context).filter { norm(it.name) == n || norm(it.name).removePrefix("ویژه") == n }
+            .minByOrNull { if (it.quality == "high") 1 else 0 }
     }
 
     fun byFile(context: Context, file: File): CountyMap? = all(context).firstOrNull { it.file == file.name }

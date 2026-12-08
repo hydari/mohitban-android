@@ -2,16 +2,23 @@
 # Builds an offline topographic map (MBTiles) of one province for گشت‌یار from open data:
 #   relief, elevation colours and contours  <- Copernicus DEM GLO-30 (ESA / EU, free licence)
 #   water, rivers, forest, roads, villages  <- OpenStreetMap (ODbL)
-# Usage: build_map.sh <slug> <west> <south> <east> <north> "<title>"
+# Usage: build_map.sh <slug> <west> <south> <east> <north> "<title>" [medium|high]
+#   medium (default): zoom 14 detail, JPEG 82 - the map the app has always used (smaller download)
+#   high:             zoom 16 detail, JPEG 92 - roads, labels and streams are much crisper and zoom in further;
+#                     the file is several times bigger. The relief itself stays at the 30 m elevation resolution.
 set -euo pipefail
 trap 'echo "FAILED at line $LINENO: $BASH_COMMAND"' ERR
 
-SLUG="$1"; W="$2"; S="$3"; E="$4"; N="$5"; TITLE="$6"
+SLUG="$1"; W="$2"; S="$3"; E="$4"; N="$5"; TITLE="$6"; QUALITY="${7:-medium}"
+case "$QUALITY" in
+  medium) RES=9.55462853565; JPEG_Q=82; SUFFIX="" ;;     # metres per pixel of zoom 14 (≈7.5 m on the ground at 38°N)
+  high)   RES=2.38865713391; JPEG_Q=92; SUFFIX="-high" ;; # metres per pixel of zoom 16 (≈1.9 m on the ground at 38°N)
+  *) echo "quality must be medium or high"; exit 1 ;;
+esac
 HERE="$(cd "$(dirname "$0")" && pwd)"
 OUT="$PWD/out"; WORK="$PWD/work"
 mkdir -p "$OUT" "$WORK/dem"
 cd "$WORK"
-RES=9.55462853565     # metres per pixel of web-map zoom 14 (≈7.5 m on the ground at 38°N): sharper detail when zoomed in
 
 echo "::group::Copernicus DEM"
 mkdir -p dem30 dem90
@@ -86,17 +93,17 @@ echo "::endgroup::"
 
 echo "::group::compose + tiles"
 python3 "$HERE/compose.py" . composite.tif
-rm -f "$OUT/$SLUG.mbtiles"
-gdal_translate -q -of MBTILES -co TILE_FORMAT=JPEG -co QUALITY=82 -co ZOOM_LEVEL_STRATEGY=UPPER \
-  -co NAME="$TITLE" -co DESCRIPTION="نقشه توپوگرافی آفلاین گشت‌یار" composite.tif "$OUT/$SLUG.mbtiles"
-gdaladdo -q -r average "$OUT/$SLUG.mbtiles" 2 4 8 16 32 64 128 256 512
-python3 "$HERE/places.py" osm_points.gpkg osm_multipolygons.gpkg "$OUT/$SLUG.mbtiles" "$TITLE"
+rm -f "$OUT/$SLUG$SUFFIX.mbtiles"
+gdal_translate -q -of MBTILES -co TILE_FORMAT=JPEG -co QUALITY=$JPEG_Q -co ZOOM_LEVEL_STRATEGY=UPPER \
+  -co NAME="$TITLE" -co DESCRIPTION="نقشه توپوگرافی آفلاین گشت‌یار" composite.tif "$OUT/$SLUG$SUFFIX.mbtiles"
+gdaladdo -q -r average "$OUT/$SLUG$SUFFIX.mbtiles" 2 4 8 16 32 64 128 256 512 1024
+python3 "$HERE/places.py" osm_points.gpkg osm_multipolygons.gpkg "$OUT/$SLUG$SUFFIX.mbtiles" "$TITLE"
 ls -la "$OUT"
 echo "::endgroup::"
 
 echo "::group::previews"
 mkdir -p "$OUT/preview"
-gdal_translate -q -of JPEG -co QUALITY=85 -outsize 1800 0 composite.tif "$OUT/preview/$SLUG-overview.jpg"
-python3 "$HERE/crop.py" composite.tif "$OUT/preview/$SLUG"
+gdal_translate -q -of JPEG -co QUALITY=85 -outsize 1800 0 composite.tif "$OUT/preview/$SLUG$SUFFIX-overview.jpg"
+python3 "$HERE/crop.py" composite.tif "$OUT/preview/$SLUG$SUFFIX"
 ls -la "$OUT/preview"
 echo "::endgroup::"
